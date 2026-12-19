@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+APP_DIR=/opt/karasu
+SERVICE=karasu
+DB="$APP_DIR/panel.db"
+BACKUP_DIR="$APP_DIR/backups"
+need_root(){ [[ "$EUID" -eq 0 ]] || { echo "Use sudo karasu"; exit 1; }; }
+pause(){ read -r -p "Press Enter..." _; }
+backup(){ need_root; mkdir -p "$BACKUP_DIR"; systemctl stop "$SERVICE" || true; stamp=$(date +%Y%m%d-%H%M%S); [[ ! -f "$DB" ]] || cp -a "$DB" "$BACKUP_DIR/panel-$stamp.db"; [[ ! -f "$APP_DIR/secret.key" ]] || cp -a "$APP_DIR/secret.key" "$BACKUP_DIR/secret-$stamp.key"; systemctl start "$SERVICE"; echo "Saved in $BACKUP_DIR"; }
+while true; do
+ clear || true
+ echo '======================================'; echo '       KARASU STABILITY MANAGER'; echo '======================================'
+ echo '1) Repair/restart service'; echo '2) Update from GitHub'; echo '3) Start'; echo '4) Stop'; echo '5) Restart'; echo '6) Status'; echo '7) Live logs'; echo '8) Backup database + secret'; echo '9) List backups'; echo '10) Uninstall service (keep data)'; echo '0) Exit'; echo
+ read -r -p 'Select: ' c
+ case "$c" in
+  1) need_root; systemctl daemon-reload; systemctl enable karasu; systemctl restart karasu; systemctl status karasu --no-pager || true; pause;;
+  2) need_root; if [[ ! -d "$APP_DIR/.git" ]]; then echo "This install came from a ZIP archive. Upload a newer Karasu ZIP and rerun install.sh to update safely."; pause; else systemctl stop karasu; cd "$APP_DIR"; git fetch --all; git reset --hard origin/main; .venv/bin/pip install -r requirements.txt; chown -R karasu:karasu "$APP_DIR/data"; systemctl start karasu; echo Updated.; pause; fi;;
+  3) need_root; systemctl start karasu; pause;;
+  4) need_root; systemctl stop karasu; pause;;
+  5) need_root; systemctl restart karasu; pause;;
+  6) systemctl status karasu --no-pager || true; pause;;
+  7) journalctl -u karasu -f;;
+  8) backup; pause;;
+  9) ls -lah "$BACKUP_DIR" 2>/dev/null || echo 'No backups'; pause;;
+  10) need_root; read -r -p 'Type REMOVE-SERVICE: ' ok; if [[ "$ok" == REMOVE-SERVICE ]]; then systemctl disable --now karasu || true; rm -f /etc/systemd/system/karasu.service; systemctl daemon-reload; echo 'Service removed; app data retained.'; fi; pause;;
+  0) exit 0;;
+  *) echo Invalid; sleep 1;;
+ esac
+done
